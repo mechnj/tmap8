@@ -1,41 +1,41 @@
 # MSTTE FLiNaK loop: pump coastdown and gravity drain (two-branch model).
 #
-# The loop starts at steady state with heated outer walls on legs 1-5 and the
-# pump running. The pump trips at pump_off_time (natural circulation). At
-# heater_off_time the heaters switch off and the drain valve opens; the salt
-# drains by gravity and argon cover gas replaces it.
+# Units: SI (m, s, kg, Pa, K, W). Temperatures in the output are in K.
+#
+# The loop starts at steady state with the pump running and legs 1-5 held at
+# steady_temperature by PID-controlled heaters. At pump_off_time the pump head coasts
+# down and the salt starts draining by gravity through the stopped pump into the open
+# tank; argon cover gas replaces it. At heater_off_time the heaters switch off.
 #
 # Hydraulics
-#   Valve closed: closed loop, m1 = m2, m3 = 0.
-#   Valve open: the loop is cut at the top (z_top) into two branches that share
-#   only the junction gauge pressure Pj (relative to the cover gas):
+#   Before the drain: closed loop, m1 = m2, m3 = 0.
+#   Draining: the loop is cut at the top (z_top) into two branches that share the
+#   junction gauge pressure Pj (relative to the tank gas) and exchange salt over the top
+#   (m_top, while the donor branch is full at the top):
 #     branch A = legs 1-5,    flow m1 (+ = junction -> top, m1 < 0 while draining)
 #     branch B = legs 8, 7, 6, flow m2 (+ = top -> junction)
-#     drain flow m3 = m2 - m1; Pj follows from the drain-line loss law (drain_law).
-#   Salt inventory of each branch is s = salt volume / flow_area [m], measured
-#   along the branch from the drain port. Leg fill fractions
-#   phi_i = clip((s - slo_i)/L_i, 0, 1) blend FLiNaK -> argon in fp1..fp8.
-#   Momentum kernels: v = m/(rho_ref A); reference_pressure_drop = P_out - P_in
-#   along the flow.
+#     drain flow m3 = m2 - m1; Pj follows from the drain-path loss law (drain_law).
+#   Salt inventory of each branch is s = salt volume / flow_area [m], measured along
+#   the branch from the drain port. Leg fill fractions phi_i = clip((s - slo_i)/L_i, 0, 1)
+#   blend FLiNaK -> argon in fp1..fp8. The cover-gas plenum pressure Ptop is the outlet
+#   pressure of branch A and the inlet pressure of branch B.
+#   Momentum kernels: v = m/(rho_ref A); reference_pressure_drop = P_out - P_in along the flow.
 #
-# Requires an application build providing:
-#   - ADIncompressibleMomentumSPScalarKernel and
-#     ADCoupledPressureIncompressibleMomentumSPScalarKernel with a vector 'fp'
-#     (one fluid-property object per leg);
-#   - ADIncompressibleEnergySPScalarKernel and ADPipeInnerWallTemperatureScalarKernel
-#     with heat_transfer_bulk_temperature (set to 'node' on all legs);
-#   - BlendedFluidProperties.
+# Requires an application build providing ADIncompressibleMomentumSPScalarKernel and
+# ADCoupledPressureIncompressibleMomentumSPScalarKernel with a vector 'fp' (one fluid-property
+# object per leg), ADIncompressibleEnergySPScalarKernel and ADPipeInnerWallTemperatureScalarKernel
+# with use_fluid_node_temp, and BlendedFluidProperties.
 # Requires the data file furnace_ambient.csv (leg-8 furnace ambient temperature).
 #
 # Legs (closed-loop flow order 1 -> 8; the drain port is between legs 8 and 1, z = 0):
-#   1  up, 5 deg incline, contains the HIS   heated, then room ambient
-#   2  vertical up                           heated, then room ambient
-#   3  vertical up, test section             heated, then room ambient (test_HTC)
-#   4  vertical up                           heated, then room ambient
-#   5  up, 5 deg incline, to z_top           heated, then room ambient
-#   6  vertical down                         room ambient
-#   7  down, 5 deg incline                   room ambient
-#   8  down to the drain port, pump          furnace ambient (furnace_ambient.csv)
+#   1  up, 5 deg incline, contains the HIS   PID heater
+#   2  vertical up                           PID heater
+#   3  vertical up, test section             PID heater (test_HTC to ambient)
+#   4  vertical up                           PID heater
+#   5  up, 5 deg incline, to z_top           PID heater
+#   6  vertical down                         no heater, room ambient
+#   7  down, 5 deg incline                   no heater, room ambient
+#   8  down to the drain port, pump          no heater, furnace ambient (furnace_ambient.csv)
 
 # ---- geometry [m] ----
 outer_diameter = 0.0381
@@ -82,18 +82,18 @@ zhi7 = ${zlo6}
 zlo7 = ${fparse zhi7+height_change7}
 zlo8 = 0.000
 zhi8 = ${zlo7}
-z_top = ${zhi5} # highest point of the loop; cover gas enters here
-# Axial wall-conduction spacing between neighbouring leg centres
+z_top = ${zhi5} # highest point of the loop
+# Axial wall-conduction spacing between neighbouring leg centres [m]
 harmonic_length12 = '${fparse length1/2 + length2/2}'
 harmonic_length23 = '${fparse length2/2 + length3/2}'
 harmonic_length34 = '${fparse length3/2 + length4/2}'
 harmonic_length45 = '${fparse length4/2 + length5/2}'
 harmonic_length56 = '${fparse length5/2 + length6/2}'
 harmonic_length67 = '${fparse length6/2 + length7/2}'
-# +2.0 m: extra conduction length for the insulation between leg 7 and the furnace (leg 8)
-harmonic_length78 = '${fparse length7/2 + length8/2 + 2.0}'
-# +2.0 m: extra conduction length for the insulation between leg 1 and the furnace (leg 8)
-harmonic_length81 = '${fparse length8/2 + length1/2 + 2.0}'
+# Extra axial conduction length through the insulation between leg 8 (furnace) and legs 7 and 1
+insul_extra = 2.0 # [m]
+harmonic_length78 = '${fparse length7/2 + length8/2 + insul_extra}'
+harmonic_length81 = '${fparse length8/2 + length1/2 + insul_extra}'
 
 # ---- hydraulics ----
 roughness = 0.000015                               # [m]
@@ -110,24 +110,47 @@ forms_loss7 = 1.25 # elbow
 forms_loss8 = 3.0  # two ~90 deg elbows + one ~45 deg elbow
 
 # ---- thermal ----
-steady_temperature = ${fparse 550.0+273.15}                # [K] initial salt/wall temperature; heated wall setpoint
-rho_salt_ref = ${fparse 2729.0-0.73*(550.0+273.15)}       # [kg/m3] FLiNaK density at steady_temperature
+steady_temperature = ${fparse 550.0+273.15}          # [K] initial salt/wall temperature; heater setpoint
+rho_salt_ref = ${fparse 2729.0-0.73*(550.0+273.15)}  # [kg/m3] FLiNaK density at steady_temperature
 room_temperature = 293.15 # [K] ambient for legs 1-7
 ambient_HTC = 1.5         # [W/m2-K] outer wall to ambient
 test_HTC = 6.0            # [W/m2-K] outer wall to ambient, test section (leg 3)
+# Legs 6 and 7 have no heater. Until heater_off_time their effective loss to ambient is reduced
+# (fitted to the measured wall temperatures); afterwards they use ambient_HTC.
+ambient_HTC_6_hot = 0.05  # [W/m2-K]
+ambient_HTC_7_hot = 0.35  # [W/m2-K]
 
-# ---- event schedule (override on the command line if needed) ----
-pump_off_time = 7200.0               # [s] pump trips
-heater_off_time = 13000.0            # [s] heaters on legs 1-5 switched off
-valve_open_time = ${heater_off_time} # [s] drain valve opens
-valve_ramp = 5.0                     # [s] valve opening ramp
+# ---- heaters on legs 1-5: PID controller with a power limit ----
+# Outer-wall heat flux [W/m2] = clip(u, 0, heater_qmax) (heaters cannot cool), with
+#   e = T_set - Two,   u = Kp (e + I - Td (Two - Tf)/tau_f)
+#   dI/dt = e/Ti + (clip(u) - u)/(Kp Tt)   (integral with back-calculation anti-windup)
+#   tau_f dTf/dt = Two - Tf                (filtered measurement; derivative acts on the measurement)
+# The controller measures the local outer-wall temperature. The integral is frozen after heater_off_time.
+# heater_qmax is the fitted parameter (it must exceed the ~1100 W/m2 needed to hold the setpoint
+# before the trip); the other gains have little effect on the results.
+heater_setpoint = ${steady_temperature} # [K]
+heater_Kp = 1000.0   # [W/m2-K] proportional gain
+heater_Ti = 300.0    # [s] integral time
+heater_Td = 5.0      # [s] derivative time
+heater_tau_f = 1.0   # [s] derivative filter time constant
+heater_Tt = 50.0     # [s] anti-windup tracking time
+heater_qmax = 1250.0 # [W/m2] maximum heater flux
+heater_q0 = 1070.0   # [W/m2] heater flux at t = 0; sets the initial integral state I = q0/Kp
 
-# ---- drain line: Pj - P_drain = K/(2 rho A_d^2) * m3|m3| / valve_open^2 ----
+# ---- event schedule ----
+pump_off_time = 7200.0                # [s] pump trips
+heater_off_time = 13000.0             # [s] heaters on legs 1-5 switch off
+drain_start_time = ${pump_off_time}   # [s] drain starts with the pump trip (no valve)
+# Pump head after the trip: dP = steady_pump_gain / (1 + (t - pump_off_time)/pump_tau)^2.
+# The real rundown time is not known; pump_tau is a placeholder.
+pump_tau = 5.0                        # [s]
+
+# ---- drain path through the stopped pump to the open tank ----
+# Pj - P_drain = K/(2 rho A_d^2) m3|m3|, the same for either flow direction. The experimental
+# drain time is not known; K = 1e4 gives a ~300 s drain.
 drain_diameter = ${fparse inner_diameter}
 drain_area = ${fparse pi/4.0*drain_diameter^2}
-drain_K = 5.0     # [-] total loss: entrance + valve + fittings + f L/D + exit
-K_back = 1.0e4    # [-] loss multiplier for backflow (m3 < 0): drain acts as a check valve
-v_min = 1.0e-3    # [-] floor on valve opening in the loss law
+drain_K = 1.0e4   # [-] loss coefficient referred to drain_area
 m3_eps = 1.0e-6   # [kg/s] smoothing of m3|m3|
 
 # ---- salt inventory: start of each leg along its branch, s measured from the drain port ----
@@ -143,25 +166,60 @@ slo6 = ${fparse length8+length7}
 s_full_b = ${fparse length8+length7+length6}
 
 # ---- argon ----
-# Temperature-independent argon density (ideal gas at T_argon_ref): argon buoyancy is
-# neglected by design. With rho_Ar(T), ~1 Pa differences between the gas columns of the
-# empty branches would drive large flows through their tiny inertance.
+# Argon density is independent of temperature (ideal gas at T_argon_ref), so argon buoyancy is
+# neglected: with rho_Ar(T), ~1 Pa differences between the gas columns of the empty branches
+# would drive large flows through their tiny inertance.
 T_argon_ref = ${steady_temperature}
 rho_argon_ref = ${fparse plenum_pressure/(208.13*T_argon_ref)}
 g_kernel = 9.80665 # [m/s2] same as the momentum kernels' default g
-# Drain exits at z = 0 into a gas space equalised with the cover gas, so the exit gauge
-# pressure is the argon column z_top. This makes the empty loop an exact equilibrium.
+# The drain exits at z = 0 into a gas space at the cover-gas pressure, so the exit gauge pressure
+# is the argon column z_top. This makes the empty loop an exact equilibrium.
 P_drain = ${fparse rho_argon_ref*g_kernel*z_top}
+head_closed = ${fparse rho_salt_ref*g_kernel*z_top} # [Pa] Pj and dPB before the drain
+
+# ---- salt transfer over the top between the branches ----
+# While one branch is full at the top it hands its flow to the other: m_top = m1 when branch A is
+# full and flowing up (m1 > 0), or when branch B is full and A flows down (m1 < 0). The "full"
+# weight ramps from 0 to 1 over the last top_blend of each branch's salt length.
+top_blend = 2.0e-3 # [m]
+m_top_eps = 1.0e-6 # [kg/s] smoothing of the sign of m1
 
 # ---- outflow limiter: a branch cannot lose more salt than it holds ----
-t_lim = 0.1     # [s] outflow limited to (salt held)/t_lim
-tau_flux = 0.01 # [s] relaxation time of excess outflow
+# Outflow above rho A max(s, 0)/t_lim is removed by a stiff penalty with time constant tau_flux.
+# The penalty must be stiff: with tau_flux = 0.01 s a small residual force sustained a leak that
+# drove s negative.
+t_lim = 0.1       # [s]
+tau_flux = 1.0e-8 # [s]
 
-head_closed = ${fparse rho_salt_ref*g_kernel*z_top} # [Pa] value of Pj, dPB while the valve is closed
+# ---- cover-gas plenum ----
+# Ptop is the plenum gauge pressure relative to the tank gas. Isothermal ideal-gas inventory
+# G = (P_gas + Ptop) V_gas, with V_gas = V_plenum + flow_area (empty length of branches A and B):
+#   dG/dt = R T (mdot_MFC,excess - C_vent Ptop)
+# The baseline MFC flow is vented before the drain; only the excess over it enters the balance.
+# The vent is a linear conductance C_vent that passes flow in both directions. Its value is not
+# known. The data only bound it: CM-03 changes by <~ 2 torr (~270 Pa) for a 0.4 SLPM change in
+# MFC-01, so C_vent >~ 4.5e-8 kg/s/Pa (plenum time constant <~ 0.4 s).
+V_plenum = ${fparse 178.46*0.0254^3}               # [m3] plenum volume (178.46 in^3)
+plenum_gas_pressure = ${fparse 657.0*133.322}      # [Pa] measured plenum pressure (657 torr), taken as absolute
+T_plenum_gas = ${steady_temperature}               # [K]
+R_argon = 208.13                                   # [J/kg-K]
+C_vent = 1.0e-7                                    # [kg/s/Pa]
+# Excess MFC flow (trapezoid fitted to MFC-01): baseline mfc_base rises to mfc_peak, held for
+# mfc_duration, starting mfc_delay after the drain starts.
+mfc_base = 0.10      # [SLPM]
+mfc_peak = 0.50      # [SLPM]
+mfc_delay = 0.0      # [s]
+mfc_ramp = 30.0      # [s]
+mfc_duration = 270.0 # [s]
+slpm_to_kgs = ${fparse 1.0e-3/60.0*101325.0/(R_argon*273.15)} # [kg/s per SLPM] argon at 273.15 K, 101325 Pa
+mfc_t1 = ${fparse drain_start_time + mfc_delay}
+mfc_t2 = ${fparse mfc_t1 + mfc_ramp}
+mfc_t3 = ${fparse mfc_t2 + mfc_duration}
+mfc_t4 = ${fparse mfc_t3 + mfc_ramp}
 
 # ---- time stepping ----
-# Controls run at TIMESTEP_BEGIN with t = end of the step being solved; event_tol makes
-# the step ending exactly on an event use the pre-event configuration.
+# Controls run at TIMESTEP_BEGIN with t = end of the step being solved; event_tol makes the step
+# ending exactly on an event use the pre-event configuration.
 event_tol = 1e-6
 # dt(t) = min(dt_max, dt_min + dt_slope * distance to the nearest event)
 dt_min = 0.1
@@ -244,36 +302,36 @@ ds_overdrain = 1.0e-4 # [m] salt length allowed below the drain port in one step
         symbol_names = 't_off tol'
         symbol_values = '${heater_off_time} ${event_tol}'
     []
-    [valve_closed_fn]
+    [loop_closed_fn]
         type = ParsedFunction
         expression = 'if(t < t_open + tol, 1, 0)'
         symbol_names = 't_open tol'
-        symbol_values = '${valve_open_time} ${event_tol}'
+        symbol_values = '${drain_start_time} ${event_tol}'
     []
-    [valve_open_fn]
-        type = ParsedFunction
-        expression = 'if(t < t_open + tol, 0, min(1, (t - t_open) / ramp))'
-        symbol_names = 't_open tol ramp'
-        symbol_values = '${valve_open_time} ${event_tol} ${valve_ramp}'
-    []
-    [gas_open_fn]
+    [drain_active_fn]
         type = ParsedFunction
         expression = 'if(t < t_open + tol, 0, 1)'
         symbol_names = 't_open tol'
-        symbol_values = '${valve_open_time} ${event_tol}'
+        symbol_values = '${drain_start_time} ${event_tol}'
     []
-    # Pump kernels exist only in the closed-loop regime; each is toggled by one control.
-    [pump_on_closed_fn]
+    # Pump pressure rise [Pa]: constant until the trip, then a hyperbolic coastdown
+    [pump_head_fn]
         type = ParsedFunction
-        expression = 'if(t < t_pump + tol, 1, 0) * if(t < t_open + tol, 1, 0)'
-        symbol_names = 't_pump t_open tol'
-        symbol_values = '${pump_off_time} ${valve_open_time} ${event_tol}'
+        expression = 'gain / (1 + max(t - t_pump - tol, 0) / max(tau, 1e-6))^2'
+        symbol_names = 'gain t_pump tol tau'
+        symbol_values = '${steady_pump_gain} ${pump_off_time} ${event_tol} ${pump_tau}'
     []
-    [pump_off_closed_fn]
+    [htc_6_fn]
         type = ParsedFunction
-        expression = 'if(t < t_pump + tol, 0, 1) * if(t < t_open + tol, 1, 0)'
-        symbol_names = 't_pump t_open tol'
-        symbol_values = '${pump_off_time} ${valve_open_time} ${event_tol}'
+        expression = 'if(t < t_off + tol, h_hot, h_cold)'
+        symbol_names = 't_off tol h_hot h_cold'
+        symbol_values = '${heater_off_time} ${event_tol} ${ambient_HTC_6_hot} ${ambient_HTC}'
+    []
+    [htc_7_fn]
+        type = ParsedFunction
+        expression = 'if(t < t_off + tol, h_hot, h_cold)'
+        symbol_names = 't_off tol h_hot h_cold'
+        symbol_values = '${heater_off_time} ${event_tol} ${ambient_HTC_7_hot} ${ambient_HTC}'
     []
     [dt_fn]
         type = ParsedFunction
@@ -281,8 +339,8 @@ ds_overdrain = 1.0e-4 # [m] salt length allowed below the drain port in one step
         symbol_names = 't_pump t_heat dtmin dtmax slope'
         symbol_values = '${pump_off_time} ${heater_off_time} ${dt_min} ${dt_max} ${dt_slope}'
     []
-    # Argon property functions: x = temperature [K], y = pressure [Pa]; R = 208.13 J/kg-K.
-    # p is clamped against wild trial values.
+    # Argon property functions: x = temperature [K], y = pressure [Pa]. The pressure is clamped
+    # against wild trial values.
     [Argon_rho]
         type = ParsedFunction
         expression = 'max(y, 1.0e3) / (208.13 * T_ref)'
@@ -291,7 +349,7 @@ ds_overdrain = 1.0e-4 # [m] salt length allowed below the drain port in one step
     []
     [Argon_cp]
         type = ParsedFunction
-        expression = '520.3' # 5/2 R
+        expression = '520.3' # [J/kg-K] 5/2 R
     []
     [Argon_mu]
         type = ParsedFunction
@@ -302,6 +360,12 @@ ds_overdrain = 1.0e-4 # [m] salt length allowed below the drain port in one step
         type = ParsedFunction
         # k = (15/4) R mu
         expression = '780.5 * 2.125e-5 * (max(x, 250.0) / 273.15)^1.5 * (273.15 + 144.0) / (max(x, 250.0) + 144.0)'
+    []
+    # Argon mass flow supplied by the MFC above its baseline [kg/s]
+    [mfc_excess_fn]
+        type = PiecewiseLinear
+        x = '0 ${mfc_t1} ${mfc_t2} ${mfc_t3} ${mfc_t4}'
+        y = '0 0 ${fparse (mfc_peak-mfc_base)*slpm_to_kgs} ${fparse (mfc_peak-mfc_base)*slpm_to_kgs} 0'
     []
     [leg8_ambientT]
         type = PiecewiseLinear
@@ -314,45 +378,26 @@ ds_overdrain = 1.0e-4 # [m] salt length allowed below the drain port in one step
     [heaters_switch]
         type = ConditionalFunctionEnableControl
         conditional_function = heaters_on_fn
-        enable_objects = 'ScalarKernels::heatedouterwalltemp1 ScalarKernels::heatedouterwalltemp2
-                          ScalarKernels::heatedouterwalltemp3 ScalarKernels::heatedouterwalltemp4
-                          ScalarKernels::heatedouterwalltemp5'
-        disable_objects = 'ScalarKernels::unheatedouterwalltemp1 ScalarKernels::outerwalltemp1_dt
-                           ScalarKernels::unheatedouterwalltemp2 ScalarKernels::outerwalltemp2_dt
-                           ScalarKernels::unheatedouterwalltemp3 ScalarKernels::outerwalltemp3_dt
-                           ScalarKernels::unheatedouterwalltemp4 ScalarKernels::outerwalltemp4_dt
-                           ScalarKernels::unheatedouterwalltemp5 ScalarKernels::outerwalltemp5_dt'
+        enable_objects = 'ScalarKernels::heater1 ScalarKernels::heater2 ScalarKernels::heater3
+                          ScalarKernels::heater4 ScalarKernels::heater5'
         reverse_on_false = true
         execute_on = 'INITIAL TIMESTEP_BEGIN'
     []
-    [pump_on_switch]
+    [drain_switch]
         type = ConditionalFunctionEnableControl
-        conditional_function = pump_on_closed_fn
-        enable_objects = 'ScalarKernels::CA_leg_pump_on'
-        reverse_on_false = true
-        execute_on = 'INITIAL TIMESTEP_BEGIN'
-    []
-    [pump_off_switch]
-        type = ConditionalFunctionEnableControl
-        conditional_function = pump_off_closed_fn
-        enable_objects = 'ScalarKernels::CA_leg_pump_off'
-        reverse_on_false = true
-        execute_on = 'INITIAL TIMESTEP_BEGIN'
-    []
-    # Closed loop -> two branches at valve_open_time
-    [valve_switch]
-        type = ConditionalFunctionEnableControl
-        conditional_function = valve_closed_fn
-        enable_objects = 'ScalarKernels::CA_leg_dt
-                          ScalarKernels::junction_valve_closed ScalarKernels::drain_valve_closed
+        conditional_function = loop_closed_fn
+        enable_objects = 'ScalarKernels::CA_leg_pump ScalarKernels::CA_leg_dt
+                          ScalarKernels::junction_closed ScalarKernels::drain_closed
                           ScalarKernels::Pj_closed ScalarKernels::dPB_closed
-                          ScalarKernels::salt_a_closed ScalarKernels::salt_b_closed'
+                          ScalarKernels::salt_a_closed ScalarKernels::salt_b_closed
+                          ScalarKernels::G_closed ScalarKernels::Ptop_closed'
         disable_objects = 'ScalarKernels::branchB_mom ScalarKernels::m2_dt
                            ScalarKernels::branchA_empty ScalarKernels::branchB_empty
                            ScalarKernels::junction_drain ScalarKernels::drain_law
                            ScalarKernels::dPc_drained ScalarKernels::dPB_drained
                            ScalarKernels::salt_a_open ScalarKernels::salt_a_dt
-                           ScalarKernels::salt_b_open ScalarKernels::salt_b_dt'
+                           ScalarKernels::salt_b_open ScalarKernels::salt_b_dt
+                           ScalarKernels::G_dt ScalarKernels::G_balance ScalarKernels::Ptop_drained'
         reverse_on_false = true
         execute_on = 'INITIAL TIMESTEP_BEGIN'
     []
@@ -398,6 +443,54 @@ ds_overdrain = 1.0e-4 # [m] salt length allowed below the drain port in one step
     [Pj]
         family = SCALAR
         initial_condition = ${head_closed}
+    []
+    [G]
+        family = SCALAR
+        initial_condition = ${fparse plenum_gas_pressure*V_plenum}
+    []
+    [Ptop]
+        family = SCALAR
+        initial_condition = 0.0
+    []
+    [Ih1]
+        family = SCALAR
+        initial_condition = ${fparse heater_q0/heater_Kp}
+    []
+    [Tfh1]
+        family = SCALAR
+        initial_condition = ${steady_temperature}
+    []
+    [Ih2]
+        family = SCALAR
+        initial_condition = ${fparse heater_q0/heater_Kp}
+    []
+    [Tfh2]
+        family = SCALAR
+        initial_condition = ${steady_temperature}
+    []
+    [Ih3]
+        family = SCALAR
+        initial_condition = ${fparse heater_q0/heater_Kp}
+    []
+    [Tfh3]
+        family = SCALAR
+        initial_condition = ${steady_temperature}
+    []
+    [Ih4]
+        family = SCALAR
+        initial_condition = ${fparse heater_q0/heater_Kp}
+    []
+    [Tfh4]
+        family = SCALAR
+        initial_condition = ${steady_temperature}
+    []
+    [Ih5]
+        family = SCALAR
+        initial_condition = ${fparse heater_q0/heater_Kp}
+    []
+    [Tfh5]
+        family = SCALAR
+        initial_condition = ${steady_temperature}
     []
     [T1]
         family = SCALAR
@@ -520,9 +613,9 @@ ds_overdrain = 1.0e-4 # [m] salt length allowed below the drain port in one step
         variable = 'm1'
     []
 
-    # ---------------- closed-loop regime (valve closed) ----------------
-    # Legs 6-8 momentum solved for dPc; m2 = m1, m3 = 0; Pj, dPB and inventories pinned.
-    [CA_leg_pump_on]
+    # ---------------- closed-loop regime (before the drain) ----------------
+    # Legs 6-8 momentum is solved for dPc; m2 = m1, m3 = 0; Pj, dPB, G, Ptop and the inventories are pinned.
+    [CA_leg_pump]
         type = ADCoupledPressureIncompressibleMomentumSPScalarKernel
         variable = 'dPc'
         coupled_mass_flow_rate = 'm2'
@@ -535,24 +628,7 @@ ds_overdrain = 1.0e-4 # [m] salt length allowed below the drain port in one step
         lengths = '${length6} ${length7} ${length8}'
         height_changes = '${height_change6} ${height_change7} ${height_change8}'
         forms_losses = '${forms_loss6} ${forms_loss7} ${forms_loss8}'
-        pump_pressures = '0 0 ${steady_pump_gain}'
-        roughnesses = '${roughness} ${roughness} ${roughness}'
-    []
-    [CA_leg_pump_off]
-        type = ADCoupledPressureIncompressibleMomentumSPScalarKernel
-        enable = false
-        variable = 'dPc'
-        coupled_mass_flow_rate = 'm2'
-        temperatures = 'T6 T7 T8'
-        fp = 'fp6 fp7 fp8'
-        reference_fp = FLiNaK
-        reference_pressure = ${plenum_pressure}
-        areas = '${flow_area} ${flow_area} ${flow_area}'
-        perimeters = '${flow_perimeter} ${flow_perimeter} ${flow_perimeter}'
-        lengths = '${length6} ${length7} ${length8}'
-        height_changes = '${height_change6} ${height_change7} ${height_change8}'
-        forms_losses = '${forms_loss6} ${forms_loss7} ${forms_loss8}'
-        pump_pressures = '0 0 0'
+        pump_pressures = '0 0 pump_head_fn'
         roughnesses = '${roughness} ${roughness} ${roughness}'
     []
     [CA_leg_dt]
@@ -560,13 +636,13 @@ ds_overdrain = 1.0e-4 # [m] salt length allowed below the drain port in one step
         v = 'm2'
         variable = 'dPc'
     []
-    [junction_valve_closed]
+    [junction_closed]
         type = ParsedODEKernel
         expression = 'm1 - m2'
         variable = m2
         coupled_variables = m1
     []
-    [drain_valve_closed]
+    [drain_closed]
         type = ParsedODEKernel
         expression = 'm3'
         variable = m3
@@ -591,9 +667,19 @@ ds_overdrain = 1.0e-4 # [m] salt length allowed below the drain port in one step
         variable = s_b
         expression = 's_b - ${s_full_b}'
     []
+    [G_closed]
+        type = ParsedODEKernel
+        variable = G
+        expression = 'G - ${fparse plenum_gas_pressure*V_plenum}'
+    []
+    [Ptop_closed]
+        type = ParsedODEKernel
+        variable = Ptop
+        expression = 'Ptop'
+    []
 
-    # ---------------- two-branch regime (valve open; enabled by Controls/valve_switch) ----------------
-    # Branch B momentum (legs 6-8). No pump: requires pump_off_time < valve_open_time.
+    # ---------------- two-branch regime (draining; enabled by Controls/drain_switch) ----------------
+    # Branch B momentum (legs 6-8). The pump head coasts down from pump_off_time.
     [branchB_mom]
         type = ADIncompressibleMomentumSPScalarKernel
         enable = false
@@ -608,7 +694,7 @@ ds_overdrain = 1.0e-4 # [m] salt length allowed below the drain port in one step
         lengths = '${length6} ${length7} ${length8}'
         height_changes = '${height_change6} ${height_change7} ${height_change8}'
         forms_losses = '${forms_loss6} ${forms_loss7} ${forms_loss8}'
-        pump_pressures = '0 0 0'
+        pump_pressures = '0 0 pump_head_fn'
         roughnesses = '${roughness} ${roughness} ${roughness}'
     []
     [m2_dt]
@@ -616,7 +702,7 @@ ds_overdrain = 1.0e-4 # [m] salt length allowed below the drain port in one step
         enable = false
         variable = m2
     []
-    # Outflow limiter: outflow above rho*A*max(s,0)/t_lim is relaxed away on tau_flux.
+    # Outflow limiters: outflow above rho A max(s, 0)/t_lim is penalised (see tau_flux)
     [branchA_empty]
         type = ParsedODEKernel
         enable = false
@@ -649,36 +735,62 @@ ds_overdrain = 1.0e-4 # [m] salt length allowed below the drain port in one step
         enable = false
         variable = Pj
         coupled_variables = 'm3'
-        postprocessors = 'valve_open rho'
-        expression = 'Pj - P_d - if(m3 > 0, 1, K_b) * K_d / (2 * rho * A_d^2 * max(valve_open, v_min)^2) * m3 * sqrt(m3^2 + m_eps^2)'
-        constant_names = 'P_d K_d A_d v_min m_eps K_b'
-        constant_expressions = '${P_drain} ${drain_K} ${drain_area} ${v_min} ${m3_eps} ${K_back}'
+        postprocessors = 'rho'
+        expression = 'Pj - P_d - K_d / (2 * rho * A_d^2) * m3 * sqrt(m3^2 + m_eps^2)'
+        constant_names = 'P_d K_d A_d m_eps'
+        constant_expressions = '${P_drain} ${drain_K} ${drain_area} ${m3_eps}'
     []
-    # Branch pressure drops (P_out - P_in along the flow): A: dPc = 0 - Pj, B: dPB = Pj - 0
+    # Branch pressure drops (P_out - P_in along the flow): A: dPc = Ptop - Pj, B: dPB = Pj - Ptop
     [dPc_drained]
         type = ParsedODEKernel
         enable = false
         variable = dPc
-        coupled_variables = 'Pj'
-        expression = 'dPc - (0 - Pj)'
+        coupled_variables = 'Pj Ptop'
+        expression = 'dPc - (Ptop - Pj)'
     []
     [dPB_drained]
         type = ParsedODEKernel
         enable = false
         variable = dPB
-        coupled_variables = 'Pj'
-        expression = 'dPB - (Pj - 0)'
+        coupled_variables = 'Pj Ptop'
+        expression = 'dPB - (Pj - Ptop)'
     []
-    # Salt inventories: ds_a/dt = m1/(rho A), ds_b/dt = -m2/(rho A)
+    # Cover-gas plenum: dG/dt = R T (mdot_MFC,excess - C_vent Ptop), Ptop = G/V_gas - P_gas
+    [G_dt]
+        type = ADScalarTimeDerivative
+        enable = false
+        variable = G
+    []
+    [G_balance]
+        type = ParsedODEKernel
+        enable = false
+        variable = G
+        coupled_variables = 'Ptop s_a s_b'
+        postprocessors = 'mfc_excess_mdot'
+        expression = 'R * T * (C_v * Ptop - mfc_excess_mdot)'
+        constant_names = 'R T C_v'
+        constant_expressions = '${R_argon} ${T_plenum_gas} ${C_vent}'
+    []
+    [Ptop_drained]
+        type = ParsedODEKernel
+        enable = false
+        variable = Ptop
+        coupled_variables = 'G s_a s_b'
+        expression = 'Ptop - (G / (V_pl + A * (sfa - min(max(s_a, 0), sfa)) + A * (sfb - min(max(s_b, 0), sfb))) - P_g)'
+        constant_names = 'P_g V_pl A sfa sfb'
+        constant_expressions = '${plenum_gas_pressure} ${V_plenum} ${flow_area} ${s_full_a} ${s_full_b}'
+    []
+    # Salt inventories: ds_a/dt = -(m1 - m_top)/(rho A), ds_b/dt = (m2 - m_top)/(rho A), so the
+    # total changes by -m3/(rho A). m_top is the salt handed over the top (see top_blend).
     [salt_a_open]
         type = ParsedODEKernel
         enable = false
         variable = s_a
-        coupled_variables = 'm1'
+        coupled_variables = 'm1 s_b'
         postprocessors = 'rho'
-        expression = '- m1 / (rho * A)'
-        constant_names = 'A'
-        constant_expressions = '${flow_area}'
+        expression = '-(m1 - (m1 * (0.5 * (1 + m1 / sqrt(m1^2 + e_t^2)) * min(max((s_a - (sfa - d_t)) / d_t, 0), 1) + 0.5 * (1 - m1 / sqrt(m1^2 + e_t^2)) * min(max((s_b - (sfb - d_t)) / d_t, 0), 1)))) / (rho * A)'
+        constant_names = 'A sfa sfb d_t e_t'
+        constant_expressions = '${flow_area} ${s_full_a} ${s_full_b} ${top_blend} ${m_top_eps}'
     []
     [salt_a_dt]
         type = ADScalarTimeDerivative
@@ -689,11 +801,11 @@ ds_overdrain = 1.0e-4 # [m] salt length allowed below the drain port in one step
         type = ParsedODEKernel
         enable = false
         variable = s_b
-        coupled_variables = 'm2'
+        coupled_variables = 'm1 m2 s_a'
         postprocessors = 'rho'
-        expression = 'm2 / (rho * A)'
-        constant_names = 'A'
-        constant_expressions = '${flow_area}'
+        expression = '(m2 - (m1 * (0.5 * (1 + m1 / sqrt(m1^2 + e_t^2)) * min(max((s_a - (sfa - d_t)) / d_t, 0), 1) + 0.5 * (1 - m1 / sqrt(m1^2 + e_t^2)) * min(max((s_b - (sfb - d_t)) / d_t, 0), 1)))) / (rho * A)'
+        constant_names = 'A sfa sfb d_t e_t'
+        constant_expressions = '${flow_area} ${s_full_a} ${s_full_b} ${top_blend} ${m_top_eps}'
     []
     [salt_b_dt]
         type = ADScalarTimeDerivative
@@ -703,8 +815,8 @@ ds_overdrain = 1.0e-4 # [m] salt length allowed below the drain port in one step
 
     # ---------------- energy ----------------
     # Per leg: fluid T, inner wall Twi, outer wall Two (see the leg table in the header).
-    # Legs 1-5: Two held at steady_temperature while heated, then loss to room ambient
-    # (swapped by Controls/heaters_switch).
+    # Legs 1-5: PID heater (heaterN kernel, switched off by Controls/heaters_switch) plus
+    # loss to ambient through the outer-wall kernel.
     [temp1]
         type = ADIncompressibleEnergySPScalarKernel
         mass_flow_rate = 'm1'
@@ -746,20 +858,49 @@ ds_overdrain = 1.0e-4 # [m] salt length allowed below the drain port in one step
         upstream_area = ${wall_area_inner}
         downstream_area = ${wall_area_inner}
         heat_transfer_coefficient = h1
-        heat_transfer_bulk_temperature = node
+        use_fluid_node_temp = true
     []
     [innerwalltemp1_dt]
         type = ADScalarTimeDerivative
         variable = Twi1
     []
-    [heatedouterwalltemp1]
+    # PID heater source in the outer-wall equation: -q P_outer/(rho cp A_outer) [K/s], with the
+    # ThermalSS316Properties correlations for rho and cp. Ih: integral state; Tfh: filtered Two.
+    [heater1]
         type = ParsedODEKernel
-        expression = 'Two1 - ${steady_temperature}'
         variable = Two1
+        coupled_variables = 'Ih1 Tfh1'
+        expression = '-max(0, min(qmax, Kp * ((Tset - Two1) + Ih1 - Td * (Two1 - Tfh1) / tauf))) * Po / ((-4.454e-5 * Two1^2 - 0.4297 * Two1 + 8089.4) * (0.1816 * Two1 + 428.46) * Ao)'
+        constant_names = 'qmax Kp Ti Td tauf Tt Tset Po Ao'
+        constant_expressions = '${heater_qmax} ${heater_Kp} ${heater_Ti} ${heater_Td} ${heater_tau_f} ${heater_Tt} ${heater_setpoint} ${wall_outer_perimeter} ${wall_area_outer}'
     []
-    [unheatedouterwalltemp1]
+    [Ih1_dt]
+        type = ADScalarTimeDerivative
+        variable = Ih1
+    []
+    [Ih1_rhs]
+        type = ParsedODEKernel
+        variable = Ih1
+        coupled_variables = 'Two1 Tfh1'
+        postprocessors = 'heater_on'
+        expression = '-heater_on * ((Tset - Two1) / Ti + (max(0, min(qmax, Kp * ((Tset - Two1) + Ih1 - Td * (Two1 - Tfh1) / tauf))) - (Kp * ((Tset - Two1) + Ih1 - Td * (Two1 - Tfh1) / tauf))) / (Kp * Tt))'
+        constant_names = 'qmax Kp Ti Td tauf Tt Tset Po Ao'
+        constant_expressions = '${heater_qmax} ${heater_Kp} ${heater_Ti} ${heater_Td} ${heater_tau_f} ${heater_Tt} ${heater_setpoint} ${wall_outer_perimeter} ${wall_area_outer}'
+    []
+    [Tfh1_dt]
+        type = ADScalarTimeDerivative
+        variable = Tfh1
+    []
+    [Tfh1_rhs]
+        type = ParsedODEKernel
+        variable = Tfh1
+        coupled_variables = 'Two1'
+        expression = '-(Two1 - Tfh1) / tauf'
+        constant_names = 'tauf'
+        constant_expressions = '${heater_tau_f}'
+    []
+    [outerwalltemp1]
         type = ADPipeOuterWallAmbientTemperatureScalarKernel
-        enable = false
         T_ambient = ${room_temperature}
         ambient_perimeter = ${wall_outer_perimeter}
         area = ${wall_area_outer}
@@ -779,7 +920,6 @@ ds_overdrain = 1.0e-4 # [m] salt length allowed below the drain port in one step
     []
     [outerwalltemp1_dt]
         type = ADScalarTimeDerivative
-        enable = false
         variable = Two1
     []
     [temp2]
@@ -823,20 +963,47 @@ ds_overdrain = 1.0e-4 # [m] salt length allowed below the drain port in one step
         upstream_area = ${wall_area_inner}
         downstream_area = ${wall_area_inner}
         heat_transfer_coefficient = h2
-        heat_transfer_bulk_temperature = node
+        use_fluid_node_temp = true
     []
     [innerwalltemp2_dt]
         type = ADScalarTimeDerivative
         variable = Twi2
     []
-    [heatedouterwalltemp2]
+    [heater2]
         type = ParsedODEKernel
-        expression = 'Two2 - ${steady_temperature}'
         variable = Two2
+        coupled_variables = 'Ih2 Tfh2'
+        expression = '-max(0, min(qmax, Kp * ((Tset - Two2) + Ih2 - Td * (Two2 - Tfh2) / tauf))) * Po / ((-4.454e-5 * Two2^2 - 0.4297 * Two2 + 8089.4) * (0.1816 * Two2 + 428.46) * Ao)'
+        constant_names = 'qmax Kp Ti Td tauf Tt Tset Po Ao'
+        constant_expressions = '${heater_qmax} ${heater_Kp} ${heater_Ti} ${heater_Td} ${heater_tau_f} ${heater_Tt} ${heater_setpoint} ${wall_outer_perimeter} ${wall_area_outer}'
     []
-    [unheatedouterwalltemp2]
+    [Ih2_dt]
+        type = ADScalarTimeDerivative
+        variable = Ih2
+    []
+    [Ih2_rhs]
+        type = ParsedODEKernel
+        variable = Ih2
+        coupled_variables = 'Two2 Tfh2'
+        postprocessors = 'heater_on'
+        expression = '-heater_on * ((Tset - Two2) / Ti + (max(0, min(qmax, Kp * ((Tset - Two2) + Ih2 - Td * (Two2 - Tfh2) / tauf))) - (Kp * ((Tset - Two2) + Ih2 - Td * (Two2 - Tfh2) / tauf))) / (Kp * Tt))'
+        constant_names = 'qmax Kp Ti Td tauf Tt Tset Po Ao'
+        constant_expressions = '${heater_qmax} ${heater_Kp} ${heater_Ti} ${heater_Td} ${heater_tau_f} ${heater_Tt} ${heater_setpoint} ${wall_outer_perimeter} ${wall_area_outer}'
+    []
+    [Tfh2_dt]
+        type = ADScalarTimeDerivative
+        variable = Tfh2
+    []
+    [Tfh2_rhs]
+        type = ParsedODEKernel
+        variable = Tfh2
+        coupled_variables = 'Two2'
+        expression = '-(Two2 - Tfh2) / tauf'
+        constant_names = 'tauf'
+        constant_expressions = '${heater_tau_f}'
+    []
+    [outerwalltemp2]
         type = ADPipeOuterWallAmbientTemperatureScalarKernel
-        enable = false
         T_ambient = ${room_temperature}
         ambient_perimeter = ${wall_outer_perimeter}
         area = ${wall_area_outer}
@@ -856,7 +1023,6 @@ ds_overdrain = 1.0e-4 # [m] salt length allowed below the drain port in one step
     []
     [outerwalltemp2_dt]
         type = ADScalarTimeDerivative
-        enable = false
         variable = Two2
     []
     [temp3]
@@ -900,20 +1066,47 @@ ds_overdrain = 1.0e-4 # [m] salt length allowed below the drain port in one step
         upstream_area = ${wall_area_inner}
         downstream_area = ${wall_area_inner}
         heat_transfer_coefficient = h3
-        heat_transfer_bulk_temperature = node
+        use_fluid_node_temp = true
     []
     [innerwalltemp3_dt]
         type = ADScalarTimeDerivative
         variable = Twi3
     []
-    [heatedouterwalltemp3]
+    [heater3]
         type = ParsedODEKernel
-        expression = 'Two3 - ${steady_temperature}'
         variable = Two3
+        coupled_variables = 'Ih3 Tfh3'
+        expression = '-max(0, min(qmax, Kp * ((Tset - Two3) + Ih3 - Td * (Two3 - Tfh3) / tauf))) * Po / ((-4.454e-5 * Two3^2 - 0.4297 * Two3 + 8089.4) * (0.1816 * Two3 + 428.46) * Ao)'
+        constant_names = 'qmax Kp Ti Td tauf Tt Tset Po Ao'
+        constant_expressions = '${heater_qmax} ${heater_Kp} ${heater_Ti} ${heater_Td} ${heater_tau_f} ${heater_Tt} ${heater_setpoint} ${wall_outer_perimeter} ${wall_area_outer}'
     []
-    [unheatedouterwalltemp3]
+    [Ih3_dt]
+        type = ADScalarTimeDerivative
+        variable = Ih3
+    []
+    [Ih3_rhs]
+        type = ParsedODEKernel
+        variable = Ih3
+        coupled_variables = 'Two3 Tfh3'
+        postprocessors = 'heater_on'
+        expression = '-heater_on * ((Tset - Two3) / Ti + (max(0, min(qmax, Kp * ((Tset - Two3) + Ih3 - Td * (Two3 - Tfh3) / tauf))) - (Kp * ((Tset - Two3) + Ih3 - Td * (Two3 - Tfh3) / tauf))) / (Kp * Tt))'
+        constant_names = 'qmax Kp Ti Td tauf Tt Tset Po Ao'
+        constant_expressions = '${heater_qmax} ${heater_Kp} ${heater_Ti} ${heater_Td} ${heater_tau_f} ${heater_Tt} ${heater_setpoint} ${wall_outer_perimeter} ${wall_area_outer}'
+    []
+    [Tfh3_dt]
+        type = ADScalarTimeDerivative
+        variable = Tfh3
+    []
+    [Tfh3_rhs]
+        type = ParsedODEKernel
+        variable = Tfh3
+        coupled_variables = 'Two3'
+        expression = '-(Two3 - Tfh3) / tauf'
+        constant_names = 'tauf'
+        constant_expressions = '${heater_tau_f}'
+    []
+    [outerwalltemp3]
         type = ADPipeOuterWallAmbientTemperatureScalarKernel
-        enable = false
         T_ambient = ${room_temperature}
         ambient_perimeter = ${wall_outer_perimeter}
         area = ${wall_area_outer}
@@ -933,7 +1126,6 @@ ds_overdrain = 1.0e-4 # [m] salt length allowed below the drain port in one step
     []
     [outerwalltemp3_dt]
         type = ADScalarTimeDerivative
-        enable = false
         variable = Two3
     []
     [temp4]
@@ -977,20 +1169,47 @@ ds_overdrain = 1.0e-4 # [m] salt length allowed below the drain port in one step
         upstream_area = ${wall_area_inner}
         downstream_area = ${wall_area_inner}
         heat_transfer_coefficient = h4
-        heat_transfer_bulk_temperature = node
+        use_fluid_node_temp = true
     []
     [innerwalltemp4_dt]
         type = ADScalarTimeDerivative
         variable = Twi4
     []
-    [heatedouterwalltemp4]
+    [heater4]
         type = ParsedODEKernel
-        expression = 'Two4 - ${steady_temperature}'
         variable = Two4
+        coupled_variables = 'Ih4 Tfh4'
+        expression = '-max(0, min(qmax, Kp * ((Tset - Two4) + Ih4 - Td * (Two4 - Tfh4) / tauf))) * Po / ((-4.454e-5 * Two4^2 - 0.4297 * Two4 + 8089.4) * (0.1816 * Two4 + 428.46) * Ao)'
+        constant_names = 'qmax Kp Ti Td tauf Tt Tset Po Ao'
+        constant_expressions = '${heater_qmax} ${heater_Kp} ${heater_Ti} ${heater_Td} ${heater_tau_f} ${heater_Tt} ${heater_setpoint} ${wall_outer_perimeter} ${wall_area_outer}'
     []
-    [unheatedouterwalltemp4]
+    [Ih4_dt]
+        type = ADScalarTimeDerivative
+        variable = Ih4
+    []
+    [Ih4_rhs]
+        type = ParsedODEKernel
+        variable = Ih4
+        coupled_variables = 'Two4 Tfh4'
+        postprocessors = 'heater_on'
+        expression = '-heater_on * ((Tset - Two4) / Ti + (max(0, min(qmax, Kp * ((Tset - Two4) + Ih4 - Td * (Two4 - Tfh4) / tauf))) - (Kp * ((Tset - Two4) + Ih4 - Td * (Two4 - Tfh4) / tauf))) / (Kp * Tt))'
+        constant_names = 'qmax Kp Ti Td tauf Tt Tset Po Ao'
+        constant_expressions = '${heater_qmax} ${heater_Kp} ${heater_Ti} ${heater_Td} ${heater_tau_f} ${heater_Tt} ${heater_setpoint} ${wall_outer_perimeter} ${wall_area_outer}'
+    []
+    [Tfh4_dt]
+        type = ADScalarTimeDerivative
+        variable = Tfh4
+    []
+    [Tfh4_rhs]
+        type = ParsedODEKernel
+        variable = Tfh4
+        coupled_variables = 'Two4'
+        expression = '-(Two4 - Tfh4) / tauf'
+        constant_names = 'tauf'
+        constant_expressions = '${heater_tau_f}'
+    []
+    [outerwalltemp4]
         type = ADPipeOuterWallAmbientTemperatureScalarKernel
-        enable = false
         T_ambient = ${room_temperature}
         ambient_perimeter = ${wall_outer_perimeter}
         area = ${wall_area_outer}
@@ -1010,7 +1229,6 @@ ds_overdrain = 1.0e-4 # [m] salt length allowed below the drain port in one step
     []
     [outerwalltemp4_dt]
         type = ADScalarTimeDerivative
-        enable = false
         variable = Two4
     []
     [temp5]
@@ -1054,20 +1272,47 @@ ds_overdrain = 1.0e-4 # [m] salt length allowed below the drain port in one step
         upstream_area = ${wall_area_inner}
         downstream_area = ${wall_area_inner}
         heat_transfer_coefficient = h5
-        heat_transfer_bulk_temperature = node
+        use_fluid_node_temp = true
     []
     [innerwalltemp5_dt]
         type = ADScalarTimeDerivative
         variable = Twi5
     []
-    [heatedouterwalltemp5]
+    [heater5]
         type = ParsedODEKernel
-        expression = 'Two5 - ${steady_temperature}'
         variable = Two5
+        coupled_variables = 'Ih5 Tfh5'
+        expression = '-max(0, min(qmax, Kp * ((Tset - Two5) + Ih5 - Td * (Two5 - Tfh5) / tauf))) * Po / ((-4.454e-5 * Two5^2 - 0.4297 * Two5 + 8089.4) * (0.1816 * Two5 + 428.46) * Ao)'
+        constant_names = 'qmax Kp Ti Td tauf Tt Tset Po Ao'
+        constant_expressions = '${heater_qmax} ${heater_Kp} ${heater_Ti} ${heater_Td} ${heater_tau_f} ${heater_Tt} ${heater_setpoint} ${wall_outer_perimeter} ${wall_area_outer}'
     []
-    [unheatedouterwalltemp5]
+    [Ih5_dt]
+        type = ADScalarTimeDerivative
+        variable = Ih5
+    []
+    [Ih5_rhs]
+        type = ParsedODEKernel
+        variable = Ih5
+        coupled_variables = 'Two5 Tfh5'
+        postprocessors = 'heater_on'
+        expression = '-heater_on * ((Tset - Two5) / Ti + (max(0, min(qmax, Kp * ((Tset - Two5) + Ih5 - Td * (Two5 - Tfh5) / tauf))) - (Kp * ((Tset - Two5) + Ih5 - Td * (Two5 - Tfh5) / tauf))) / (Kp * Tt))'
+        constant_names = 'qmax Kp Ti Td tauf Tt Tset Po Ao'
+        constant_expressions = '${heater_qmax} ${heater_Kp} ${heater_Ti} ${heater_Td} ${heater_tau_f} ${heater_Tt} ${heater_setpoint} ${wall_outer_perimeter} ${wall_area_outer}'
+    []
+    [Tfh5_dt]
+        type = ADScalarTimeDerivative
+        variable = Tfh5
+    []
+    [Tfh5_rhs]
+        type = ParsedODEKernel
+        variable = Tfh5
+        coupled_variables = 'Two5'
+        expression = '-(Two5 - Tfh5) / tauf'
+        constant_names = 'tauf'
+        constant_expressions = '${heater_tau_f}'
+    []
+    [outerwalltemp5]
         type = ADPipeOuterWallAmbientTemperatureScalarKernel
-        enable = false
         T_ambient = ${room_temperature}
         ambient_perimeter = ${wall_outer_perimeter}
         area = ${wall_area_outer}
@@ -1087,7 +1332,6 @@ ds_overdrain = 1.0e-4 # [m] salt length allowed below the drain port in one step
     []
     [outerwalltemp5_dt]
         type = ADScalarTimeDerivative
-        enable = false
         variable = Two5
     []
     [temp6]
@@ -1131,7 +1375,7 @@ ds_overdrain = 1.0e-4 # [m] salt length allowed below the drain port in one step
         upstream_area = ${wall_area_inner}
         downstream_area = ${wall_area_inner}
         heat_transfer_coefficient = h6
-        heat_transfer_bulk_temperature = node
+        use_fluid_node_temp = true
     []
     [innerwalltemp6_dt]
         type = ADScalarTimeDerivative
@@ -1144,7 +1388,7 @@ ds_overdrain = 1.0e-4 # [m] salt length allowed below the drain port in one step
         area = ${wall_area_outer}
         downstream_area = ${wall_area_outer}
         downstream_spacing = ${harmonic_length67}
-        htc_ambient = ${ambient_HTC}
+        htc_ambient = htc_6_fn
         interface_perimeter = ${wall_mid_perimeter}
         length = ${length6}
         solid_properties = SS316
@@ -1201,7 +1445,7 @@ ds_overdrain = 1.0e-4 # [m] salt length allowed below the drain port in one step
         upstream_area = ${wall_area_inner}
         downstream_area = ${wall_area_inner}
         heat_transfer_coefficient = h7
-        heat_transfer_bulk_temperature = node
+        use_fluid_node_temp = true
     []
     [innerwalltemp7_dt]
         type = ADScalarTimeDerivative
@@ -1214,7 +1458,7 @@ ds_overdrain = 1.0e-4 # [m] salt length allowed below the drain port in one step
         area = ${wall_area_outer}
         downstream_area = ${wall_area_outer}
         downstream_spacing = ${harmonic_length78}
-        htc_ambient = ${ambient_HTC}
+        htc_ambient = htc_7_fn
         interface_perimeter = ${wall_mid_perimeter}
         length = ${length7}
         solid_properties = SS316
@@ -1271,7 +1515,7 @@ ds_overdrain = 1.0e-4 # [m] salt length allowed below the drain port in one step
         upstream_area = ${wall_area_inner}
         downstream_area = ${wall_area_inner}
         heat_transfer_coefficient = h8
-        heat_transfer_bulk_temperature = node
+        use_fluid_node_temp = true
     []
     [innerwalltemp8_dt]
         type = ADScalarTimeDerivative
@@ -1406,106 +1650,131 @@ ds_overdrain = 1.0e-4 # [m] salt length allowed below the drain port in one step
         type = ScalarVariable
         variable = m1
         execute_on = 'INITIAL TIMESTEP_END'
+        outputs = none
     []
     [mdot2]
         type = ScalarVariable
         variable = m2
         execute_on = 'INITIAL TIMESTEP_END'
+        outputs = none
     []
     [temp1]
         type = ScalarVariable
         variable = T1
         execute_on = 'INITIAL TIMESTEP_END'
+        outputs = none
     []
     [temp2]
         type = ScalarVariable
         variable = T2
         execute_on = 'INITIAL TIMESTEP_END'
+        outputs = none
     []
     [temp3]
         type = ScalarVariable
         variable = T3
         execute_on = 'INITIAL TIMESTEP_END'
+        outputs = none
     []
     [temp4]
         type = ScalarVariable
         variable = T4
         execute_on = 'INITIAL TIMESTEP_END'
+        outputs = none
     []
     [temp5]
         type = ScalarVariable
         variable = T5
         execute_on = 'INITIAL TIMESTEP_END'
+        outputs = none
     []
     [temp6]
         type = ScalarVariable
         variable = T6
         execute_on = 'INITIAL TIMESTEP_END'
+        outputs = none
     []
     [temp7]
         type = ScalarVariable
         variable = T7
         execute_on = 'INITIAL TIMESTEP_END'
+        outputs = none
     []
     [temp8]
         type = ScalarVariable
         variable = T8
         execute_on = 'INITIAL TIMESTEP_END'
+        outputs = none
     []
     [mintemp]
         type = ParsedPostprocessor
         expression = 'min(temp1,min(temp2,min(temp3,min(temp4,min(temp5,min(temp6,min(temp7,temp8)))))))'
         pp_names = 'temp1 temp2 temp3 temp4 temp5 temp6 temp7 temp8'
         execute_on = 'INITIAL TIMESTEP_END'
+        outputs = none
     []
     [maxtemp]
         type = ParsedPostprocessor
         expression = 'max(temp1,max(temp2,max(temp3,max(temp4,max(temp5,max(temp6,max(temp7,temp8)))))))'
         pp_names = 'temp1 temp2 temp3 temp4 temp5 temp6 temp7 temp8'
         execute_on = 'INITIAL TIMESTEP_END'
+        outputs = none
     []
     [avetemp]
         type = ParsedPostprocessor
         expression = '(maxtemp+mintemp)/2'
         pp_names = 'maxtemp mintemp'
         execute_on = 'INITIAL TIMESTEP_END'
+        outputs = none
     []
-    # Salt density used by the drain-regime kernels
+    # FLiNaK density at the mean of the extreme leg temperatures, used by the drain-regime kernels
     [rho]
         type = ParsedPostprocessor
         expression = '-0.73*avetemp+2729'
         pp_names = 'avetemp'
         execute_on = 'INITIAL TIMESTEP_END'
+        outputs = none
     []
+    # Volumetric flow rate of branch A [L/min] (plotted)
     [flowrateLPM]
         type = ParsedPostprocessor
         expression = 'mdot1/rho*1000*60'
         pp_names = 'mdot1 rho'
         execute_on = 'INITIAL TIMESTEP_END'
     []
-    [valve_open]
+    [heater_on]
         type = FunctionValuePostprocessor
-        function = valve_open_fn
+        function = heaters_on_fn
         execute_on = 'INITIAL TIMESTEP_BEGIN'
+        outputs = none
     []
     [gas_open]
         type = FunctionValuePostprocessor
-        function = gas_open_fn
+        function = drain_active_fn
         execute_on = 'INITIAL TIMESTEP_BEGIN'
+        outputs = none
     []
-    # Salt lengths and fill fractions are executed on LINEAR (before every residual
-    # evaluation, including PJFNK's matrix-free products), so the head and the
-    # friction/inertia blending are implicit in s. With a lagged head the branch A/B
-    # U-tube mode is unstable for omega*dt > 2 near the end of the drain.
+    [mfc_excess_mdot]
+        type = FunctionValuePostprocessor
+        function = mfc_excess_fn
+        execute_on = 'INITIAL TIMESTEP_BEGIN'
+        outputs = none
+    []
+    # Salt lengths and fill fractions execute on LINEAR (before every residual evaluation,
+    # including PJFNK's matrix-free products), so the hydrostatic head and the friction/inertia
+    # blending are implicit in s. A head lagged by one step makes the branch A/B U-tube mode
+    # unstable for omega*dt > 2 near the end of the drain.
     [len_a]
         type = ScalarVariable
         variable = s_a
         execute_on = 'INITIAL LINEAR TIMESTEP_END'
+        outputs = none
     []
     [len_b]
         type = ScalarVariable
         variable = s_b
         execute_on = 'INITIAL LINEAR TIMESTEP_END'
+        outputs = none
     []
     [phi1_pp]
         type = ParsedPostprocessor
@@ -1563,7 +1832,7 @@ ds_overdrain = 1.0e-4 # [m] salt length allowed below the drain port in one step
         execute_on = 'INITIAL LINEAR TIMESTEP_END'
         outputs = none
     []
-    # Free-surface elevations above the drain port [m]
+    # Free-surface elevations above the drain port [m] (plotted)
     [z_a]
         type = ParsedPostprocessor
         pp_names = 'len_a'
@@ -1578,18 +1847,28 @@ ds_overdrain = 1.0e-4 # [m] salt length allowed below the drain port in one step
     []
 
     # ---- drain step limiter: no leg fill fraction changes by more than dphi_max per step ----
-    # Salt-length rates [m/s]; zero while the valve is closed.
+    # Salt handed over the top [kg/s]; the same expression as in salt_a_open and salt_b_open
+    [mtop_pp]
+        type = ParsedPostprocessor
+        pp_names = 'len_a len_b mdot1'
+        expression = 'mdot1 * (0.5 * (1 + mdot1 / sqrt(mdot1^2 + ${m_top_eps}^2)) * min(max((len_a - (${s_full_a} - ${top_blend})) / ${top_blend}, 0), 1) + 0.5 * (1 - mdot1 / sqrt(mdot1^2 + ${m_top_eps}^2)) * min(max((len_b - (${s_full_b} - ${top_blend})) / ${top_blend}, 0), 1))'
+        execute_on = 'INITIAL TIMESTEP_END'
+        outputs = none
+    []
+    # Net salt-length rates [m/s]; zero before the drain
     [len_rate_a]
         type = ParsedPostprocessor
-        pp_names = 'gas_open mdot1 rho'
-        expression = 'gas_open * mdot1 / (rho * ${flow_area})'
+        pp_names = 'gas_open mdot1 mtop_pp rho'
+        expression = 'gas_open * (mdot1 - mtop_pp) / (rho * ${flow_area})'
         execute_on = 'INITIAL TIMESTEP_END'
+        outputs = none
     []
     [len_rate_b]
         type = ParsedPostprocessor
-        pp_names = 'gas_open mdot2 rho'
-        expression = '-gas_open * mdot2 / (rho * ${flow_area})'
+        pp_names = 'gas_open mdot2 mtop_pp rho'
+        expression = 'gas_open * (mtop_pp - mdot2) / (rho * ${flow_area})'
         execute_on = 'INITIAL TIMESTEP_END'
+        outputs = none
     []
     # Allowed salt-length change per step. Inside leg i, moving toward a leg boundary at
     # distance d with leg j beyond it: ds_max = dphi_max*L_i if d > dphi_max*L_i, else
@@ -1599,18 +1878,21 @@ ds_overdrain = 1.0e-4 # [m] salt length allowed below the drain port in one step
         pp_names = 'len_a len_rate_a'
         expression = 'if(len_a >= ${slo1} & len_a < ${slo2}, if(len_rate_a < 0, if(len_a - ${slo1} > ${dphi_max} * ${length1}, ${dphi_max} * ${length1}, len_a - ${slo1} + ${ds_overdrain}), if(${slo2} - len_a > ${dphi_max} * ${length1}, ${dphi_max} * ${length1}, ${slo2} - len_a + ${dphi_max} * ${length2})), 0) + if(len_a >= ${slo2} & len_a < ${slo3}, if(len_rate_a < 0, if(len_a - ${slo2} > ${dphi_max} * ${length2}, ${dphi_max} * ${length2}, len_a - ${slo2} + ${dphi_max} * ${length1}), if(${slo3} - len_a > ${dphi_max} * ${length2}, ${dphi_max} * ${length2}, ${slo3} - len_a + ${dphi_max} * ${length3})), 0) + if(len_a >= ${slo3} & len_a < ${slo4}, if(len_rate_a < 0, if(len_a - ${slo3} > ${dphi_max} * ${length3}, ${dphi_max} * ${length3}, len_a - ${slo3} + ${dphi_max} * ${length2}), if(${slo4} - len_a > ${dphi_max} * ${length3}, ${dphi_max} * ${length3}, ${slo4} - len_a + ${dphi_max} * ${length4})), 0) + if(len_a >= ${slo4} & len_a < ${slo5}, if(len_rate_a < 0, if(len_a - ${slo4} > ${dphi_max} * ${length4}, ${dphi_max} * ${length4}, len_a - ${slo4} + ${dphi_max} * ${length3}), if(${slo5} - len_a > ${dphi_max} * ${length4}, ${dphi_max} * ${length4}, ${slo5} - len_a + ${dphi_max} * ${length5})), 0) + if(len_a >= ${slo5} & len_a <= ${s_full_a}, if(len_rate_a < 0, if(len_a - ${slo5} > ${dphi_max} * ${length5}, ${dphi_max} * ${length5}, len_a - ${slo5} + ${dphi_max} * ${length4}), ${dphi_max} * ${length5}), 0) + if(len_a < 0 | len_a > ${s_full_a}, ${ds_overdrain}, 0)'
         execute_on = 'INITIAL TIMESTEP_END'
+        outputs = none
     []
     [ds_max_b]
         type = ParsedPostprocessor
         pp_names = 'len_b len_rate_b'
         expression = 'if(len_b >= ${slo8} & len_b < ${slo7}, if(len_rate_b < 0, if(len_b - ${slo8} > ${dphi_max} * ${length8}, ${dphi_max} * ${length8}, len_b - ${slo8} + ${ds_overdrain}), if(${slo7} - len_b > ${dphi_max} * ${length8}, ${dphi_max} * ${length8}, ${slo7} - len_b + ${dphi_max} * ${length7})), 0) + if(len_b >= ${slo7} & len_b < ${slo6}, if(len_rate_b < 0, if(len_b - ${slo7} > ${dphi_max} * ${length7}, ${dphi_max} * ${length7}, len_b - ${slo7} + ${dphi_max} * ${length8}), if(${slo6} - len_b > ${dphi_max} * ${length7}, ${dphi_max} * ${length7}, ${slo6} - len_b + ${dphi_max} * ${length6})), 0) + if(len_b >= ${slo6} & len_b <= ${s_full_b}, if(len_rate_b < 0, if(len_b - ${slo6} > ${dphi_max} * ${length6}, ${dphi_max} * ${length6}, len_b - ${slo6} + ${dphi_max} * ${length7}), ${dphi_max} * ${length6}), 0) + if(len_b < 0 | len_b > ${s_full_b}, ${ds_overdrain}, 0)'
         execute_on = 'INITIAL TIMESTEP_END'
+        outputs = none
     []
     [dt_level]
         type = ParsedPostprocessor
         pp_names = 'ds_max_a ds_max_b len_rate_a len_rate_b'
         expression = 'min(ds_max_a / max(abs(len_rate_a), 1e-9), ds_max_b / max(abs(len_rate_b), 1e-9))'
         execute_on = 'INITIAL TIMESTEP_END'
+        outputs = none
     []
 []
 
@@ -1631,13 +1913,13 @@ ds_overdrain = 1.0e-4 # [m] salt length allowed below the drain port in one step
     automatic_scaling = true
     compute_scaling_once = false
     nl_rel_tol = 1e-10
-    nl_abs_tol = 1e-8
+    nl_abs_tol = 1e-6
     nl_max_its = 25
     start_time = 0
     end_time = 74000
     dtmax = ${dt_max}
-    dtmin = 1e-4
-    # The smallest dt of the steppers is used.
+    dtmin = 1e-7 # the end of the drain needs very small steps
+    # The smallest dt of the three steppers is used.
     [TimeSteppers]
         [event_refined]
             type = FunctionDT

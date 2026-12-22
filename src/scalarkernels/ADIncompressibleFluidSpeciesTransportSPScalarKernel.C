@@ -134,30 +134,35 @@ ADReal
 ADIncompressibleFluidSpeciesTransportSPScalarKernel::computeQpResidual()
 {
   ADReal mass_residual = 0;
-  const auto qp = functorArg();
+  const Moose::PointArg arg = {Point(1, 2, 3)};
   const int i = 0;
-  const auto state = Base::_is_implicit ? Moose::currentState() : Moose::oldState();
+  const auto state = _is_implicit ? Moose::currentState() : Moose::oldState();
   // start by getting fluid properties
-  const auto Tin = 1.0 / 2.0 * (1 - abs(Base::_m[i]) / Base::_m[i]) * Base::_Tdown[i] +
-                   1.0 / 2.0 * (1 + abs(Base::_m[i]) / Base::_m[i]) * Base::_Tup[i];
-  const auto mu = Base::_fp.mu_from_p_T(Base::_Pref(qp, state), (_T[i] + Tin) / 2);
-  const auto rho = Base::_fp.rho_from_p_T(Base::_Pref(qp, state), (_T[i] + Tin) / 2);
+  const auto in = 1.0 / 2.0 * (1 - _m[i] / sqrt(_m[i] * _m[i] + 1.0e-08)) * _Tdown[i] +
+                  1.0 / 2.0 * (1 + _m[i] / sqrt(_m[i] * _m[i] + 1.0e-08)) * _Tup[i];
+  // Bulk temperature seen by the wall: segment average or node temperature
+  const bool node_bulk = getParam<bool>("use_fluid_node_temp");
+  const auto Tm = node_bulk ? ADReal(_T[i]) : ADReal((_T[i] + in) / 2);
+  const auto P = _Pref(arg, state);
+  const auto mu = _fp.mu_from_p_T(P, Tm);
+  const auto rho = _fp.rho_from_p_T(P, Tm);
+  const auto rho_ref = _fp_ref ? _fp_ref->rho_from_p_T(P, Tm) : rho;
 
   // Decide flow regime for MTC
-  const auto Dh = 4.0 * Base::_area(qp, state) / Base::_perimeter(qp, state);
-  const auto G = abs(Base::_m[i]) / Base::_area(qp, state);
+  const auto Dh = 4.0 * _area(arg, state) / _perimeter(arg, state);
+  const auto G = _m[i] * _m[i] / sqrt(_m[i] * _m[i] + 1.0e-08) / _area(arg, state);
   const auto Re = G * Dh / mu;
-  const auto Sc = mu / rho / _diffus(qp, state);
+  const auto Sc = mu / rho / _diffus(arg, state);
   // Mass transfer to fluid (Linton-Sherwood)
-  const auto KT = 0.023 * pow(Re, 0.8) * pow(Sc, 1.0 / 3.0) * _diffus(qp, state) / Dh;
+  const auto KT = 0.023 * pow(Re, 0.8) * pow(Sc, 1.0 / 3.0) * _diffus(arg, state) / Dh;
   ADReal Jm = 0.0;
   if (_fluid_type == "gas")
   {
-    if (_recomb(qp, state) != 0.0 & _dissoc(qp, state) != 0.0)
+    if (_recomb(arg, state) != 0.0 && _dissoc(arg, state) != 0.0)
     {
       if (_is_homonuc)
       {
-        Jm = 2.0 * _recomb(qp, state) * pow((*(_diss[0]))[i], 2);
+        Jm = 2.0 * _recomb(arg, state) * pow((*(_diss[0]))[i], 2);
       }
       else
       {
@@ -166,9 +171,9 @@ ADIncompressibleFluidSpeciesTransportSPScalarKernel::computeQpResidual()
         {
           Jm = (*(_diss[j]))[i] * Jm;
         }
-        Jm = 2.0 * _recomb(qp, state) * Jm;
+        Jm = 2.0 * _recomb(arg, state) * Jm;
       }
-      Jm = Jm - _dissoc(qp, state) * Base::_u[i] / _fluid_sol(qp, state);
+      Jm = Jm - _dissoc(arg, state) * _u[i] / _fluid_sol(arg, state);
     }
     else
     {
@@ -177,43 +182,42 @@ ADIncompressibleFluidSpeciesTransportSPScalarKernel::computeQpResidual()
   }
   else if (_fluid_type == "metal")
   {
-    Jm = KT *
-         ((*(_wall_sol[0]))(qp, state) / _fluid_sol(qp, state) * (*(_diss[0]))[i] - Base::_u[i]);
+    Jm = KT * ((*(_wall_sol[0]))(arg, state) / _fluid_sol(arg, state) * (*(_diss[0]))[i] - _u[i]);
   }
   else if (_fluid_type == "solvent")
   {
     if (_is_homonuc)
     {
       Jm = 2 * KT *
-           (_fluid_sol(qp, state) * pow((*(_diss[0]))[i] / (*(_wall_sol[0]))(qp, state), 2) -
-            Base::_u[i]);
+           (_fluid_sol(arg, state) * pow((*(_diss[0]))[i] / (*(_wall_sol[0]))(arg, state), 2) -
+            _u[i]);
     }
     else
     {
       Jm = 1.0;
       for (const auto j : make_range(_n_diss))
       {
-        Jm = (*(_diss[j]))[i] / (*(_wall_sol[j]))(qp, state) * Jm;
+        Jm = (*(_diss[j]))[i] / (*(_wall_sol[j]))(arg, state) * Jm;
       }
-      Jm = sqrt(_equib(qp, state)) * Jm;
-      Jm = Jm - Base::_u[i];
+      Jm = sqrt(_equib(arg, state)) * Jm;
+      Jm = Jm - _u[i];
       Jm = KT / 1.380649E-23 / 6.022E+23 / _T[i] * Jm;
     }
   }
   // Advection component
-  mass_residual += (Base::_m[i] / 2.0 * (1 - abs(Base::_m[i]) / Base::_m[i]) * _Cdown[i] -
-                    Base::_m[i] / 2.0 * (1 + abs(Base::_m[i]) / Base::_m[i]) * _Cup[i] +
-                    abs(Base::_m[i]) * Base::_u[i]) /
-                   Base::_length(qp, state) / Base::_area(qp, state) / rho;
+  mass_residual += (_m[i] / 2.0 * (1 - _m[i] / sqrt(_m[i] * _m[i] + 1.0e-08)) * _Cdown[i] -
+                    _m[i] / 2.0 * (1 + _m[i] / sqrt(_m[i] * _m[i] + 1.0e-08)) * _Cup[i] +
+                    _m[i] * _m[i] / sqrt(_m[i] * _m[i] + 1.0e-08) * _u[i]) /
+                   _length(arg, state) / _area(arg, state) / rho_ref;
   // Precursor decay
   for (const auto j : make_range(_n_precursors))
   {
-    mass_residual -= (*(_precursors[j]))[i] * log(2) / (*(_precursorHLs[j]))(qp, state);
+    mass_residual -= (*(_precursors[j]))[i] * log(2) / (*(_precursorHLs[j]))(arg, state);
   }
   // Primary species decay
-  mass_residual += Base::_u[i] * log(2) / _primaryHL(qp, state);
+  mass_residual += _u[i] * log(2) / _primaryHL(arg, state);
   // Wall mass transfer
-  mass_residual -= Jm * Base::_perimeter(qp, state) / Base::_area(qp, state);
+  mass_residual -= Jm * _perimeter(arg, state) / _area(arg, state);
 
   return mass_residual;
 }

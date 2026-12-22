@@ -4,7 +4,7 @@
 
 ## Case Description
 
-The case being used for validation here involves the use of recrystallized polycrystalline tungsten (PCW) samples, which are subjected to ion irradiation and subsequent analysis using thermal desorption spectroscopy (TDS). The primary objective is to determine how damage influences deuterium trapping and release. This case is drawn and updated from [!cite](dark2024modelling).
+The case being used for validation here involves the use of recrystallized polycrystalline tungsten (PCW) samples, which are subjected to ion irradiation and subsequent analysis using thermal desorption spectroscopy (TDS). The primary objective is to determine how damage influences deuterium trapping and release. This case is drawn and updated from [!cite](dark2024modelling). This case is introduced in [!cite](Simon2027), with full results to appear in a forthcoming publication.
 
 The TDS process is simulated using TMAP8 in a 1D tungsten sample with a thickness of 0.8 mm. The TDS simulation consisted of three phases: implantation, cooldown, and desorption.
 
@@ -147,7 +147,7 @@ In this section provides the model parameters for this validation case. [val-2f_
 !table id=val-2f_set_up_values caption=Values of material properties.
 | Parameter | Description                                    | Value                       | Units         | Reference                  |
 | --------- | ---------------------------------------------- | --------------------------- | ------------- | -------------------------- |
-| $k_B$     | Boltzmann constant                             | 1.380649 $\times 10^{-23}$  | J/K           | [PhysicalConstants.h](https://physics.nist.gov/cgi-bin/cuu/Value?r) |
+| $k_B$     | Boltzmann constant                             | 1.380649 $\times 10^{-23}$  | J/K           | [PhysicalConstants](source/utils/TMAP8PhysicalConstants.md) |
 | $T_{\text{initial}}$ | Initial temperature                 | 370                         | K             | [!cite](dark2024modelling) |
 | $T_{\text{cooldown}}$ | Cooldown temperature               | 295                         | K             | [!cite](dark2024modelling) |
 | $T_{\text{desorption,min}}$ | Desorption start temperature | 300                         | K             | [!cite](dark2024modelling) |
@@ -247,6 +247,12 @@ It is important to mention here that the mesh for the infinite recombination rat
        style=width:50%;margin-bottom:2%;margin-left:auto;margin-right:auto
        id=val-2f_comparison
        caption=Comparison of TMAP8 calculations with experimental data on deuterium flux (atoms/m$^2$/s) for a damage of 0.1 dpa, an adapted recombination rate and uncalibrated trapping properties.
+
+!alert warning title=Clamped trapping is now the default
+The trapping nodal kernels now clamp the trapping term by default, see [TrappingNodalKernel.md#clamped-trapping].
+The results in this page use the clamped term.
+The TMAP8 case introduced in [!cite](Simon2027) used the unclamped term (`clamped = false`).
+With the clamped term, the changes are minimal and the RSMPE is updated by a couple percentage points.
 
 ## Input files
 

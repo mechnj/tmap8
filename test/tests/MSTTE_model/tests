@@ -1,0 +1,19 @@
+[Tests]
+  issues = '#525'
+  design = 'MSTTE_flow_data/index.md'
+  [MSTTE_steady_state]
+    type = CSVDiff
+    input = MSTTE_model_steady_state.i
+    csvdiff = MSTTE_model_steady_state_out.csv
+    # The last-step change columns are numerical noise at steady state (about 1e-9 and 1e-5)
+    override_columns = 'mdot1_change avetemp_change'
+    override_abs_zero = '1e-6 1e-3'
+    requirement = 'The system shall model the steady-state operation of the Molten Salt Tritium Transport Experiment salt loop, with a pumped closed-loop flow and PID-controlled heaters holding the wall temperature setpoint, using the path-integrated incompressible flow model.'
+  []
+  [MSTTE_steady_state_comparison]
+    type = RunCommand
+    command = 'python3 comparison_MSTTE_steady_state.py'
+    requirement = 'The system shall generate comparison plots and root mean square percentage errors between the simulated steady-state outer-wall temperatures and flow rate of the Molten Salt Tritium Transport Experiment salt loop and the thermocouple and elbow flow meter measurements.'
+    required_python_packages = 'matplotlib numpy pandas'
+  []
+[]
